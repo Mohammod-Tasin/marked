@@ -590,6 +590,8 @@ export class _Tokenizer<ParserOutput = string, RendererOutput = string> {
           // Code fence the item's lines leave open (see trackFence), and where its unchecked lines start
           let fence = '';
           let fenceChecked = 0;
+          // Where an html block that may still hold the item's last line starts in itemContents; -1 if none
+          let htmlStart = -1;
 
           // Check if following lines should be included in List Item
           while (src) {
@@ -657,7 +659,10 @@ export class _Tokenizer<ParserOutput = string, RendererOutput = string> {
 
               // Check each line added since the last lazy line once
               if (textCol > -2 && textChecked <= itemContents.length) {
+                let addedEnd = textChecked;
                 for (const added of itemContents.slice(textChecked).split('\n')) {
+                  const addedStart = addedEnd;
+                  addedEnd += added.length + 1;
                   const addedIndent = added.search(this.rules.other.nonSpaceChar);
                   // Indented code and plain text cannot interrupt a paragraph
                   if (textCol >= 0 && addedIndent >= 0
@@ -677,6 +682,9 @@ export class _Tokenizer<ParserOutput = string, RendererOutput = string> {
                     // A nested block's tokenizer handles the underline as its own lazy line
                     textPad = block === added ? textCol + 4 : 0;
                   } else if ('`~<'.includes(text[0])) { // a fence or html block may hold every later line
+                    if (text[0] === '<' && this.rules.other.htmlBeginRegex(0).test(text)) {
+                      htmlStart = addedStart + added.length - text.length;
+                    }
                     textCol = -2;
                     break;
                   }
@@ -712,6 +720,14 @@ export class _Tokenizer<ParserOutput = string, RendererOutput = string> {
                 }
                 if (htmlBeginRegex.test(lastBlock)) {
                   break;
+                }
+                if (htmlStart >= 0) {
+                  // Only a paragraph has lazy continuation lines, so the item ends
+                  // if its last line belongs to an html block that started on an earlier line
+                  const htmlBlock = itemContents.slice(htmlStart);
+                  if (this.rules.block.html.exec(htmlBlock)?.[0].length === htmlBlock.length) {
+                    break;
+                  }
                 }
                 if (hrRegex.test(lastBlock)) {
                   break;
